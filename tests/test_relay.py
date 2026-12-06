@@ -101,6 +101,19 @@ class OnMessageTest(RelayTest):
             self.r.catch_up()
         hand_over.assert_not_called()
 
+    def test_unreadable_last_alert_catches_up_on_the_whole_window(self):
+        last_alert = self.tmp / "last-alert"
+        last_alert.write_text("")  # a full disk truncated it
+        old, missed = str(time.time() - self.r.MAX_CATCH_UP_SECONDS - 60), str(time.time() - 3600)
+        self.client.conversations_history.return_value = {"messages": [{"user": SENTRY, "ts": missed}]}
+        with mock.patch.object(self.r, "LAST_ALERT_FILE", last_alert), \
+                mock.patch.object(self.r, "hand_over") as hand_over:
+            self.r.catch_up()
+            self.r.remember(missed)
+        self.assertGreater(float(self.client.conversations_history.call_args.kwargs["oldest"]), float(old))
+        hand_over.assert_called_once_with(missed)
+        self.assertEqual(last_alert.read_text(), missed)
+
     def test_deploy_alert_is_handed_over_as_a_deploy_alert(self):
         with mock.patch.object(self.r, "hand_over") as hand_over:
             self.r.on_message({"channel": ALERTS, "subtype": "bot_message", "bot_id": "B_DEPLOY",
@@ -595,6 +608,11 @@ class RunsFileTest(RelayTest):
         self.r.busy["1.0"]["seen_until"] = 5.0
         self.r.reply_done("1.0")
         self.assertEqual(self.saved(), {})
+
+    def test_full_disk_does_not_drop_the_request(self):
+        with mock.patch.object(Path, "write_text", side_effect=OSError(28, "No space left on device")):
+            self.r.dispatch({"channel": "C1", "ts": "1.0", "user": ALICE})
+        self.start.assert_called_once_with("C1", "1.0", [("1.0", ALICE)])
 
     def test_restart_resumes_runs_and_their_queues(self):
         self.r.RUNS_FILE.write_text(json.dumps({

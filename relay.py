@@ -79,10 +79,10 @@ def save_runs() -> None:
     """Mirror busy to disk. Call with lock held."""
     data = {thread_ts: {key: state.get(key) for key in ("since", "channel", "requests", "pending", "answered", "step_ts")}
             for thread_ts, state in busy.items()}
-    RUNS_FILE.parent.mkdir(parents=True, exist_ok=True)
-    tmp = RUNS_FILE.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data))
-    tmp.replace(RUNS_FILE)
+    try:
+        claude_cli.write_atomic(RUNS_FILE, json.dumps(data))
+    except OSError as error:  # for example a full disk: only resuming after a restart needs the file
+        log.error("saving %s failed: %s", RUNS_FILE, error)
 
 
 def resume_runs() -> None:
@@ -839,19 +839,35 @@ def on_link_button(ack) -> None:
     ack()
 
 
+def last_alert() -> float | None:
+    """The newest alert handed over; None on the first start. An unreadable file (a full disk once left it
+    empty) gives 0, so catching up covers the whole window: alerts already handed over are skipped."""
+    try:
+        return float(LAST_ALERT_FILE.read_text())
+    except FileNotFoundError:
+        return None
+    except ValueError:
+        log.warning("unreadable %s: catching up on the last %ds", LAST_ALERT_FILE, MAX_CATCH_UP_SECONDS)
+        return 0.0
+
+
 def remember(ts: str) -> None:
-    LAST_ALERT_FILE.parent.mkdir(parents=True, exist_ok=True)
-    if not LAST_ALERT_FILE.exists() or float(ts) > float(LAST_ALERT_FILE.read_text()):
-        LAST_ALERT_FILE.write_text(ts)
+    last = last_alert()
+    if last is None or float(ts) > last:
+        try:
+            claude_cli.write_atomic(LAST_ALERT_FILE, ts)
+        except OSError as error:
+            log.error("saving %s failed: %s", LAST_ALERT_FILE, error)
 
 
 def catch_up() -> None:
     if not config.alerts_enabled():
         return
-    if not LAST_ALERT_FILE.exists():
+    last = last_alert()
+    if last is None:
         remember(str(time.time()))
         return
-    oldest = str(max(float(LAST_ALERT_FILE.read_text()), time.time() - MAX_CATCH_UP_SECONDS))
+    oldest = str(max(last, time.time() - MAX_CATCH_UP_SECONDS))
     try:
         history = app.client.conversations_history(channel=config.ALERT_CHANNEL, oldest=oldest, limit=200)["messages"]
     except SlackApiError as e:  # for example not_in_channel after a reinstall: run without catching up

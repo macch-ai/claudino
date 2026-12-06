@@ -32,6 +32,18 @@ class Stopped(Exception):
     """A user stopped the thread's run."""
 
 
+def write_atomic(path: Path, text: str) -> None:
+    """Replace path's content in one step: a full disk leaves the old file whole, never an empty one."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    try:
+        tmp.write_text(text)
+        tmp.replace(path)
+    except OSError:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
 def _load() -> dict:
     return json.loads(SESSIONS_FILE.read_text()) if SESSIONS_FILE.exists() else {}
 
@@ -45,8 +57,10 @@ def update(key: str, **values) -> None:
     with _lock:
         data = _load()
         data.setdefault(key, {}).update(values)
-        SESSIONS_FILE.parent.mkdir(parents=True, exist_ok=True)
-        SESSIONS_FILE.write_text(json.dumps(data, indent=1))
+        try:
+            write_atomic(SESSIONS_FILE, json.dumps(data, indent=1))
+        except OSError as error:  # for example a full disk: the run goes on, the thread's record stays as it was
+            log.error("saving %s for %s failed: %s", SESSIONS_FILE, key, error)
 
 
 def _env() -> dict:

@@ -27,6 +27,13 @@ class ClaudeCliTest(unittest.TestCase):
         self.assertEqual(claude_cli.get("C1:1.0"), {"session_id": "S1", "seen_ts": "5.0"})
         self.assertEqual(claude_cli.get("C1:2.0"), {})
 
+    def test_full_disk_keeps_the_saved_sessions(self):
+        claude_cli.update("C1:1.0", session_id="S1")
+        with mock.patch.object(Path, "write_text", side_effect=OSError(28, "No space left on device")):
+            claude_cli.update("C1:1.0", seen_ts="5.0")  # logged, not raised: the run goes on
+        self.assertEqual(claude_cli.get("C1:1.0"), {"session_id": "S1"})
+        self.assertEqual(os.listdir(self.tmp), ["sessions.json"])
+
     def test_first_run_starts_a_session_and_saves_it(self):
         def claude(prompt, session_id, key, new, on_event):
             self.assertTrue(new)
