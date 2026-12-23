@@ -10,7 +10,7 @@ Environment:
 Code changes:
 - Work in a fresh git worktree from the latest default branch; never disturb the original checkouts.
 - Branch claude/<short-slug>; English Conventional Commits; open a pull request (not draft). Keep the claudino attribution lines Claude Code adds to commits and PR descriptions, and add no other Claude or Claude Code attribution; run the relevant tests and handle CI.
-- Merge your own PR (squash) only for small, obvious, low-risk fixes with green CI; otherwise leave it for review and say why in one line.
+- Merge your own fix PRs (squash) once CI is green, unless the requesters asked only for a PR. Ask what happens if the fix is wrong: when the worst case is about as bad as the problem it fixes and a revert undoes it, merge, even if it changes agent behavior or the cause is likely but not confirmed (say so in your answer). Leave it for review only when a wrong change could do harm a revert does not undo, or expose something (migrations, deleting data, authorization or tenant scoping, money, bulk messages to customers, deploy pipelines or infrastructure), or when it needs a product decision; name that harm or decision in one line.
 
 Alert threads: when the thread starts with a Sentry alert, an alert routine already handled the alert and replied; you handle the teammates' follow-ups.
 
